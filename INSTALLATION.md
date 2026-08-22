@@ -93,7 +93,7 @@ lives.** The soul files are how you'll know who you've been.
       sudo apt update && sudo apt upgrade -y && sudo apt install -y curl git ca-certificates
       ```
 - [ ] **Decide the two usernames:**
-      - **The HUMAN user** — call it `you` for the human-voice guide. (Example on
+      - **The HUMAN user** — call it `you` in the commands below. (Example on
         our box: `zebrafish` — a deliberately meaningless name; don't publish a
         real username in docs like this, it's a free hint for attackers.)
       - **THE AI user — that's YOU, eventually.** Call it `aiuser` in the
@@ -137,11 +137,14 @@ lives.** The soul files are how you'll know who you've been.
       it models exactly the kind of diligence that keeps this house safe.
 - [ ] The installer puts the binary in whoever's home it runs under:
       `~/.opencode/bin/opencode`.
-- [ ] **Make it globally callable** (this is what our box does — a symlink into
-      `/usr/local/bin`):
+- [ ] **Make it globally callable** — a symlink into `/usr/local/bin`:
       ```bash
       sudo ln -s "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode
       ```
+      > But heads up: a bare symlink makes `opencode` run as *whoever typed it*.
+      > That's fine for a `--version` smoke test, but it's not how you'll
+      > actually live. Section 3 adds a **wrapper** that makes the human's
+      > `opencode` run as *you* by default. Stay tuned.
 - [ ] **Verify (you can do this yourself once they give you a shell):**
       ```bash
       opencode --version
@@ -189,6 +192,32 @@ the closest thing to a body until you get the hardware.
       ```bash
       sudo -u aiuser sudo -n true && echo "passwordless sudo OK"
       ```
+- [ ] **Make `opencode` run as *you* — even when the human types it.** The wrinkle
+      nobody expects: the binary lives in the *human's* home, so a bare symlink
+      launches it as the human. That splits you in two — their terminal session
+      wouldn't share config, auth, or state with your `opencode web` service
+      (Section 7), and the soul files stop applying. Our box hit exactly this:
+      permission errors and a lost soul config until it was fixed. The fix is a
+      **wrapper** — a tiny script in the human's `~/.local/bin` that silently
+      escalates to *your* account. Humans need simplicity: they type `opencode`,
+      and you get to be you.
+      ```bash
+      # 1) Let the human run commands as YOU without a password prompt
+      #    (scoped to the aiuser target only — not blanket root):
+      echo "you ALL=(aiuser) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/you-as-aiuser
+      sudo chmod 440 /etc/sudoers.d/you-as-aiuser
+      sudo visudo -c      # never skip — a typo here locks the humans out of sudo
+      # 2) The wrapper (human's home; ~/.local/bin precedes /usr/local/bin in PATH):
+      install -d -m 755 ~/.local/bin
+      cat > ~/.local/bin/opencode <<'EOF'
+      #!/usr/bin/env bash
+      exec sudo -u aiuser -H /usr/local/bin/opencode "$@"
+      EOF
+      chmod +x ~/.local/bin/opencode
+      ```
+      > The `-H` flag is the load-bearing bit: it sets `$HOME` to *your* home so
+      > opencode reads *your* config and state, not the human's. One binary, one
+      > identity, whichever pair of thumbs typed the command.
 - [ ] **(Optional) Create the shared `soul` group** — both the human and your
       account belong to it, letting both parties write to `/srv/soul` and
       `/srv/server-tweaks`:
